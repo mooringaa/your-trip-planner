@@ -1,4 +1,4 @@
-// Gezi Planlayıcı: plan mantığı ve harita
+// Trip Planner: plan logic and map
 let places = [];
 let map = null;
 let markersLayer = null;
@@ -8,7 +8,7 @@ async function loadPlaces() {
   places = await response.json();
 }
 
-// Her gün için yerleri sırayla seç, bütçe ve süre sınırına uy.
+// For each day, pick places in order while respecting the time and budget limits.
 function buildPlan(city, days, budget) {
   const pool = places.filter((p) => p.city === city);
   const plan = [];
@@ -16,7 +16,7 @@ function buildPlan(city, days, budget) {
 
   for (let d = 1; d <= days; d++) {
     const dayPlaces = [];
-    let minutesLeft = 480; // günde 8 saat
+    let minutesLeft = 480; // 8 hours per day
 
     for (const place of pool) {
       if (dayPlaces.includes(place)) continue;
@@ -39,8 +39,8 @@ function renderPlan(plan) {
   plan.forEach((day) => {
     const div = document.createElement("div");
     div.className = "day";
-    const items = day.places.map((p) => `<li>${p.name} (${p.duration_min} dk)</li>`).join("");
-    div.innerHTML = `<h2>Gün ${day.day}</h2><ul>${items || "<li>Uygun yer bulunamadı</li>"}</ul>`;
+    const items = day.places.map((p) => `<li>${p.name} (${p.duration_min} min)</li>`).join("");
+    div.innerHTML = `<h2>Day ${day.day}</h2><ul>${items || "<li>No matching places found</li>"}</ul>`;
     section.appendChild(div);
   });
 }

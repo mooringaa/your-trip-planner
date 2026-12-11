@@ -1,22 +1,22 @@
-# Gezi Planlayıcı
+# Trip Planner
 
-Tarayıcıda çalışan, ücretsiz bir gezi planlayıcı. Şehir, gün sayısı ve bütçe seçerek günlük rota oluşturur ve haritada gösterir.
+A free, browser-based trip planner. Choose a city, number of days, and budget to build a day-by-day itinerary shown on a map.
 
-## Kullanım
+## Usage
 
-`index.html` dosyasını tarayıcıda açın. Plan, tarayıcının yerel depolamasına kaydedilir.
+Open `index.html` in your browser. Plans are saved in the browser's local storage.
 
-## Veri
+## Data
 
-Yerler `data/places.json` dosyasında tutulur. Her kayıt şu alanları içerir: `id`, `name`, `city`, `category`, `lat`, `lng`, `duration_min`, `price_try`, `description`.
+Places are stored in `data/places.json`. Each entry has these fields: `id`, `name`, `city`, `category`, `lat`, `lng`, `duration_min`, `price_try`, `description`.
 
-## Yol haritası
+## Roadmap
 
-1. Veri hazırlığı: tek şehir için 15-20 yer.
-2. Plan formu ve günlük liste.
-3. Harita ve yerel kaydetme.
-4. Mobil uyum, bütçe özeti, GitHub Pages yayını.
+1. Data preparation: 15-20 places for one city.
+2. Plan form and daily list.
+3. Map and local saving.
+4. Mobile layout, budget summary, GitHub Pages publishing.
 
-## Teknoloji
+## Tech
 
-HTML, CSS, JavaScript ve harita için Leaflet (OpenStreetMap). Ücretli API kullanılmaz.
+HTML, CSS, and JavaScript, with Leaflet and OpenStreetMap for the map. No paid APIs are used.

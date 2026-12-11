@@ -1,31 +1,31 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gezi Planlayıcı</title>
+  <title>Trip Planner</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>Gezi Planlayıcı</h1>
+    <h1>Trip Planner</h1>
   </header>
 
   <main>
     <form id="plan-form">
-      <label>Şehir
+      <label>City
         <select id="city">
-          <option value="Istanbul">İstanbul</option>
+          <option value="Istanbul">Istanbul</option>
         </select>
       </label>
-      <label>Gün sayısı
+      <label>Number of days
         <input type="number" id="days" min="1" max="7" value="1">
       </label>
-      <label>Toplam bütçe (TL)
+      <label>Total budget (TRY)
         <input type="number" id="budget" min="0" value="500">
       </label>
-      <button type="submit">Plan oluştur</button>
+      <button type="submit">Create plan</button>
     </form>
 
     <section id="itinerary"></section>

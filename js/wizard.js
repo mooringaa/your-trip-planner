@@ -193,7 +193,7 @@ const Wizard = (() => {
         <p class="lead">The planner uses these times to build each day's schedule and warns you when a day runs too long.</p>
         <div class="field-row">
           <div><label for="w-day-start">Start the day at</label><input id="w-day-start" type="time" value="${s.dayStart}"></div>
-          <div><label for="w-day-end">Be done by</label><input id="w-day-end" type="time" value="${s.dayEnd}"></div>
+          <div><label for="w-day-end">Be back by</label><input id="w-day-end" type="time" value="${s.dayEnd}"></div>
         </div>
         <fieldset>
           <legend>Pace</legend>
@@ -211,34 +211,15 @@ const Wizard = (() => {
             )
             .join("")}
         </fieldset>
-        <label class="check"><input type="checkbox" id="w-lunch" ${s.lunch.enabled ? "checked" : ""}> Plan a lunch break</label>
-        <div class="field-row" id="w-lunch-fields">
-          <div><label for="w-lunch-start">Around</label><input id="w-lunch-start" type="time" value="${s.lunch.start}"></div>
-          <div><label for="w-lunch-duration">For (minutes)</label><input id="w-lunch-duration" type="number" min="15" max="180" step="5" value="${s.lunch.duration}"></div>
-        </div>`,
-      bind: () => {
-        const toggle = stepRoot().querySelector("#w-lunch");
-        const fields = stepRoot().querySelector("#w-lunch-fields");
-        const update = () => (fields.hidden = !toggle.checked);
-        toggle.addEventListener("change", update);
-        update();
-      },
+        <p class="muted small">Meals are set up in a later step.</p>`,
       read: (s) => {
         const dayStart = stepRoot().querySelector("#w-day-start").value;
         const dayEnd = stepRoot().querySelector("#w-day-end").value;
         if (!dayStart || !dayEnd) return "Enter both a start and an end time.";
         if (toMinutes(dayEnd) - toMinutes(dayStart) < 120) return "Leave at least two hours between the start and end of the day.";
-        const lunchEnabled = stepRoot().querySelector("#w-lunch").checked;
-        const lunchDuration = numberValue("#w-lunch-duration");
-        if (lunchEnabled && !(lunchDuration >= 15)) return "Lunch should be at least 15 minutes.";
         s.dayStart = dayStart;
         s.dayEnd = dayEnd;
         s.pace = stepRoot().querySelector('input[name="w-pace"]:checked')?.value || "normal";
-        s.lunch = {
-          enabled: lunchEnabled,
-          start: stepRoot().querySelector("#w-lunch-start").value || "13:00",
-          duration: lunchEnabled ? lunchDuration : s.lunch.duration,
-        };
         return null;
       },
     },
@@ -310,9 +291,141 @@ const Wizard = (() => {
           car: ["carPerKm"],
         }[mode];
         if (needed.some((key) => !(values[key] >= 0))) return "Fill in the prices for the option you picked (0 is fine).";
-        s.currency = stepRoot().querySelector("#w-currency").value;
+        const currency = stepRoot().querySelector("#w-currency").value;
+        if (currency !== s.currency) {
+          // Meal prices were in the old currency; switch them to typical prices in the new one.
+          const prices = mealPricePreset(currency, s.meals.priceLevel);
+          MEAL_KEYS.forEach((key) => (s.meals[key].price = prices[key]));
+        }
+        s.currency = currency;
         s.transport = { ...s.transport, mode };
         needed.forEach((key) => (s.transport[key] = values[key]));
+        return null;
+      },
+    },
+    {
+      title: "Food",
+      render: (s) => {
+        const m = s.meals;
+        const mealRow = (key) => `
+          <div class="meal-row">
+            <label class="check"><input type="checkbox" id="w-meal-${key}" ${m[key].enabled ? "checked" : ""}> ${MEAL_ICONS[key]} ${MEAL_LABELS[key]}</label>
+            <div class="meal-fields" id="w-meal-${key}-fields">
+              <div><label for="w-meal-${key}-time">Around</label><input id="w-meal-${key}-time" type="time" value="${m[key].time}"></div>
+              <div><label for="w-meal-${key}-duration">For (min)</label><input id="w-meal-${key}-duration" type="number" min="15" max="240" step="5" value="${m[key].duration}"></div>
+              <div><label for="w-meal-${key}-price">Per person (${escapeHtml(s.currency)})</label><input id="w-meal-${key}-price" type="number" min="0" step="any" value="${m[key].price}"></div>
+            </div>
+            ${key === "breakfast" && s.hotel
+              ? `<label class="check sub"><input type="checkbox" id="w-breakfast-hotel" ${m.breakfast.atHotel ? "checked" : ""}> Breakfast is included at my accommodation</label>`
+              : ""}
+          </div>`;
+        const option = (name, value, current, title, text) => `
+          <label class="radio-card">
+            <input type="radio" name="${name}" value="${value}" ${String(current) === String(value) ? "checked" : ""}>
+            <span><strong>${title}</strong><small>${text}</small></span>
+          </label>`;
+        return `
+          <h2>How should we handle food?</h2>
+          <p class="lead">We can add restaurants to your route at the right time of day, matched to what you like to eat.</p>
+          <fieldset>
+            <legend>Meals in your plan</legend>
+            ${option("w-meal-mode", "restaurants", m.mode, "Add restaurants to my route", "We pick places on or near your route that match your taste.")}
+            ${option("w-meal-mode", "breaks", m.mode, "Just leave time for meals", "Your days get meal breaks, but no specific restaurants.")}
+            ${option("w-meal-mode", "none", m.mode, "Do not plan meals", "Only sightseeing. Food is counted as a daily amount in your budget.")}
+          </fieldset>
+
+          <div data-food="restaurants breaks">
+            <fieldset>
+              <legend>Which meals?</legend>
+              ${MEAL_KEYS.map(mealRow).join("")}
+            </fieldset>
+            <label for="w-price-level">Price range</label>
+            <select id="w-price-level">
+              ${[["budget", "Budget"], ["mid", "Mid-range"], ["upscale", "Upscale"]]
+                .map(([v, l]) => `<option value="${v}" ${m.priceLevel === v ? "selected" : ""}>${l}</option>`)
+                .join("")}
+            </select>
+            <p class="muted small">Changing the price range fills in typical prices per person. They are rough averages; change them if you know local prices.</p>
+          </div>
+
+          <div data-food="restaurants">
+            <fieldset>
+              <legend>What do you like to eat? <span class="optional">(leave empty for anything)</span></legend>
+              <div class="check-grid">
+                ${Object.entries(CUISINES)
+                  .map(([key, c]) => `<label class="check-card"><input type="checkbox" name="w-cuisine" value="${key}" ${m.cuisines.includes(key) ? "checked" : ""}><span>${c.label}</span></label>`)
+                  .join("")}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Dietary needs <span class="optional">(optional)</span></legend>
+              <div class="check-grid">
+                ${Object.entries(DIETS)
+                  .map(([key, d]) => `<label class="check-card"><input type="checkbox" name="w-diet" value="${key}" ${m.diets.includes(key) ? "checked" : ""}><span>${d.label}</span></label>`)
+                  .join("")}
+              </div>
+              <p class="muted small">Places marked as suitable come first. Many restaurants do not list this, so check the menu.</p>
+            </fieldset>
+            <fieldset>
+              <legend>How far off your route can a restaurant be?</legend>
+              ${option("w-detour", 0.3, m.maxDetourKm, "Right on the way", "Up to about 300 m of extra walking")}
+              ${option("w-detour", 0.7, m.maxDetourKm, "A short detour", "Up to about 700 m of extra walking")}
+              ${option("w-detour", 1.5, m.maxDetourKm, "Anywhere nearby", "Up to about 1.5 km of extra walking")}
+            </fieldset>
+          </div>`;
+      },
+      bind: (s) => {
+        const root = stepRoot();
+        const update = () => {
+          const mode = root.querySelector('input[name="w-meal-mode"]:checked')?.value || "none";
+          root.querySelectorAll("[data-food]").forEach((el) => (el.hidden = !el.dataset.food.split(" ").includes(mode)));
+          MEAL_KEYS.forEach((key) => {
+            root.querySelector(`#w-meal-${key}-fields`).hidden = !root.querySelector(`#w-meal-${key}`).checked;
+          });
+          const atHotel = root.querySelector("#w-breakfast-hotel");
+          if (atHotel) {
+            root.querySelector("#w-meal-breakfast-price").disabled = atHotel.checked;
+            atHotel.closest("label").hidden = !root.querySelector("#w-meal-breakfast").checked;
+          }
+        };
+        root.querySelectorAll("input").forEach((el) => el.addEventListener("change", update));
+        root.querySelector("#w-price-level").addEventListener("change", (event) => {
+          const prices = mealPricePreset(s.currency, event.target.value);
+          MEAL_KEYS.forEach((key) => (root.querySelector(`#w-meal-${key}-price`).value = prices[key]));
+        });
+        update();
+      },
+      read: (s) => {
+        const root = stepRoot();
+        const mode = root.querySelector('input[name="w-meal-mode"]:checked')?.value || "none";
+        const meals = { ...s.meals, mode };
+        if (mode !== "none") {
+          for (const key of MEAL_KEYS) {
+            const enabled = root.querySelector(`#w-meal-${key}`).checked;
+            const time = root.querySelector(`#w-meal-${key}-time`).value;
+            const duration = numberValue(`#w-meal-${key}-duration`);
+            const price = numberValue(`#w-meal-${key}-price`);
+            if (enabled) {
+              if (!time) return `Choose a time for ${MEAL_LABELS[key].toLowerCase()}.`;
+              if (!(duration >= 15)) return `${MEAL_LABELS[key]} should last at least 15 minutes.`;
+              if (!(price >= 0)) return `Enter an average price for ${MEAL_LABELS[key].toLowerCase()} (0 is fine).`;
+            }
+            meals[key] = {
+              ...s.meals[key],
+              enabled,
+              time: time || s.meals[key].time,
+              duration: duration >= 15 ? duration : s.meals[key].duration,
+              price: price >= 0 ? price : s.meals[key].price,
+            };
+          }
+          if (!MEAL_KEYS.some((key) => meals[key].enabled)) return "Pick at least one meal, or choose \"Do not plan meals\".";
+          meals.breakfast.atHotel = Boolean(root.querySelector("#w-breakfast-hotel")?.checked);
+          meals.priceLevel = root.querySelector("#w-price-level").value;
+          meals.cuisines = [...root.querySelectorAll('input[name="w-cuisine"]:checked')].map((el) => el.value);
+          meals.diets = [...root.querySelectorAll('input[name="w-diet"]:checked')].map((el) => el.value);
+          meals.maxDetourKm = Number(root.querySelector('input[name="w-detour"]:checked')?.value || 0.7);
+        }
+        s.meals = meals;
         return null;
       },
     },
@@ -323,7 +436,7 @@ const Wizard = (() => {
         <p class="lead">The planner adds up tickets, transport, and food, and shows how much is left.</p>
         <label for="w-budget">Total budget for the whole trip (${escapeHtml(s.currency)})</label>
         <input id="w-budget" type="number" min="0" step="any" value="${s.budget}">
-        <label for="w-food">Food and drinks per person, per day (${escapeHtml(s.currency)})</label>
+        <label for="w-food">${s.meals.mode === "none" ? "Food and drinks" : "Snacks, coffee, and drinks (meals are counted separately)"} per person, per day (${escapeHtml(s.currency)})</label>
         <input id="w-food" type="number" min="0" step="any" value="${s.foodPerPersonPerDay}">
         <p class="muted small">Accommodation and flights are not included. Leave them out of the budget above.</p>`,
       read: (s) => {
@@ -374,16 +487,28 @@ const Wizard = (() => {
       title: "Review",
       render: (s) => {
         const days = dayCount(s);
+        const m = s.meals;
+        const mealText =
+          m.mode === "none"
+            ? "Not planned"
+            : `${m.mode === "restaurants" ? "Restaurants on my route" : "Meal breaks only"}: ` +
+              MEAL_KEYS.filter((k) => m[k].enabled)
+                .map((k) => `${MEAL_LABELS[k].toLowerCase()} ${m[k].time}${k === "breakfast" && m.breakfast.atHotel && s.hotel ? " (at accommodation)" : ` (~${formatMoney(m[k].price, s.currency)} pp)`}`)
+                .join(", ") +
+              (m.mode === "restaurants"
+                ? `. ${m.cuisines.length ? m.cuisines.map((k) => CUISINES[k].label).join(", ") : "Any cuisine"}${m.diets.length ? `, ${m.diets.map((k) => DIETS[k].label.toLowerCase()).join(", ")}` : ""}, up to ${m.maxDetourKm * 1000} m off route`
+                : "");
         const rows = [
           [0, "Destination", `${s.city.name} · ${s.name}`],
           [1, "Dates", `${formatDate(parseDate(s.startDate))} – ${formatDate(parseDate(s.endDate))} (${days} ${days === 1 ? "day" : "days"})`],
           [2, "Travellers", `${s.adults} ${s.adults === 1 ? "adult" : "adults"}${s.children ? `, ${s.children} ${s.children === 1 ? "child" : "children"}` : ""}`],
           [3, "Accommodation", s.hotel ? `${s.hotel.name}${s.useHotel ? ", start and end each day here" : ""}` : "Not set"],
-          [4, "Daily rhythm", `${s.dayStart} – ${s.dayEnd}, ${PACE_LABELS[s.pace].toLowerCase()} pace${s.lunch.enabled ? `, lunch around ${s.lunch.start} for ${s.lunch.duration} min` : ", no lunch break"}`],
+          [4, "Daily rhythm", `${s.dayStart} – ${s.dayEnd}, ${PACE_LABELS[s.pace].toLowerCase()} pace`],
           [5, "Getting around", `${{ transit: "Public transport", taxi: "Taxi", car: "My own car" }[s.transport.mode]}${s.transport.mode !== "car" ? `, walking up to ${s.transport.maxWalkKm} km` : ""}`],
-          [6, "Budget", `${formatMoney(s.budget, s.currency)} total, ${formatMoney(s.foodPerPersonPerDay, s.currency)} food per person per day`],
-          [7, "Interests", s.interests.map((k) => INTERESTS[k].label).join(", ")],
-          [7, "Starting plan", s.autoFill !== false ? "Plan my days for me" : "Empty days, I will add places myself"],
+          [6, "Food", mealText],
+          [7, "Budget", `${formatMoney(s.budget, s.currency)} total, ${formatMoney(s.foodPerPersonPerDay, s.currency)} ${m.mode === "none" ? "food" : "snacks and drinks"} per person per day`],
+          [8, "Interests", s.interests.map((k) => INTERESTS[k].label).join(", ")],
+          [8, "Starting plan", s.autoFill !== false ? "Plan my days for me" : "Empty days, I will add places myself"],
         ];
         return `
           <h2>Does this look right?</h2>

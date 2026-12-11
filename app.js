@@ -14,9 +14,9 @@ function defaultSettings() {
     hotel: null,
     useHotel: true,
     dayStart: "09:00",
-    dayEnd: "19:00",
+    dayEnd: "21:30",
     pace: "normal",
-    lunch: { enabled: true, start: "13:00", duration: 60 },
+    meals: defaultMeals("TRY"),
     currency: "TRY",
     transport: {
       mode: "transit",
@@ -31,6 +31,25 @@ function defaultSettings() {
     interests: ["history", "museums", "viewpoints"],
     autoFill: true,
   };
+}
+
+// Brings plans saved by older versions up to date.
+function migrateTrip(trip) {
+  const s = trip.settings;
+  if (!s.meals) {
+    s.meals = defaultMeals(s.currency);
+    s.meals.mode = s.lunch && s.lunch.enabled ? "breaks" : "none";
+    s.meals.dinner.enabled = false;
+    if (s.lunch) {
+      s.meals.lunch.time = s.lunch.start;
+      s.meals.lunch.duration = s.lunch.duration;
+    }
+    // Older plans counted all food in the daily amount, so meals add nothing extra.
+    MEAL_KEYS.forEach((key) => (s.meals[key].price = 0));
+  }
+  delete s.lunch;
+  trip.saved = Array.isArray(trip.saved) ? trip.saved : [];
+  return trip;
 }
 
 // Keeps one entry in trip.days per travel date. Places on removed days go to "Saved for later".
@@ -79,7 +98,7 @@ document.addEventListener("DOMContentLoaded", () => {
     event.target.value = "";
     if (!file) return;
     try {
-      App.trip = await importTrip(file);
+      App.trip = migrateTrip(await importTrip(file));
       syncDays(App.trip);
       Planner.reset();
       Planner.show();
@@ -90,7 +109,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const saved = loadTrip();
   if (saved && saved.settings && saved.settings.city) {
-    App.trip = { saved: [], ...saved };
+    App.trip = migrateTrip({ saved: [], ...saved });
     syncDays(App.trip);
     Planner.show();
   } else {

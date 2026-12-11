@@ -172,3 +172,89 @@ function defaultDuration(category) {
   if (/restaurant|cafe|food/.test(c)) return 60;
   return 60;
 }
+
+// ---------- Restaurants ----------
+
+const CUISINES = {
+  local: { label: "Local and traditional", pattern: /regional|local|traditional|turkish|ottoman|anatolian/ },
+  kebab: { label: "Kebab and grill", pattern: /kebab|grill|barbecue|steak|meat|doner|kofte|meatball/ },
+  seafood: { label: "Fish and seafood", pattern: /seafood|fish/ },
+  cafe: { label: "Cafes and brunch", pattern: /breakfast|brunch|coffee|cafe|bakery|pastry|dessert/, amenity: "cafe" },
+  street: { label: "Street food and fast food", pattern: /burger|sandwich|street|fast_food|wrap|pide|lahmacun|simit/, amenity: "fast_food" },
+  italian: { label: "Pizza and Italian", pattern: /pizza|italian|pasta/ },
+  asian: { label: "Asian", pattern: /asian|chinese|japanese|sushi|thai|korean|vietnamese|indian|ramen|noodle/ },
+  international: { label: "International", pattern: /international|french|mediterranean|mexican|american|fusion|greek|spanish/ },
+};
+
+const DIETS = {
+  vegetarian: { label: "Vegetarian", tag: "vegetarian", cuisine: /vegetarian|vegan/ },
+  vegan: { label: "Vegan", tag: "vegan", cuisine: /vegan/ },
+  halal: { label: "Halal", tag: "halal", cuisine: /halal/ },
+  gluten_free: { label: "Gluten-free", tag: "gluten_free", cuisine: /gluten/ },
+};
+
+function restaurantMatchesCuisine(r, keys) {
+  return keys.some((key) => CUISINES[key].pattern.test(r.cuisine) || (CUISINES[key].amenity && r.amenity === CUISINES[key].amenity));
+}
+
+function restaurantMatchesDiet(r, key) {
+  return /^(yes|only)$/.test(r.diets[DIETS[key].tag] || "") || DIETS[key].cuisine.test(r.cuisine);
+}
+
+function restaurantSuitsMeal(r, meal, prefs) {
+  if (meal === "breakfast") {
+    return r.amenity === "cafe" || /breakfast|brunch|bakery|pastry|coffee/.test(r.cuisine);
+  }
+  if (r.amenity === "restaurant") return true;
+  if (r.amenity === "fast_food") return prefs.cuisines.includes("street") || prefs.priceLevel === "budget";
+  if (r.amenity === "cafe") return prefs.cuisines.includes("cafe") && meal === "lunch";
+  return false;
+}
+
+// Restaurants and cafes within reach of each day's route. Each route is a list of {lat, lng} points.
+async function findRestaurants(routes, radiusMeters) {
+  const parts = routes
+    .filter((points) => points.length)
+    .map((points) => {
+      const coords = points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(",");
+      return `nwr["amenity"~"^(restaurant|cafe|fast_food)$"]["name"](around:${Math.round(radiusMeters)},${coords});`;
+    });
+  if (!parts.length) return [];
+  const query = `[out:json][timeout:30];(${parts.join("")});out center 4000;`;
+
+  const response = await fetch(OVERPASS_URL, {
+    method: "POST",
+    body: new URLSearchParams({ data: query }),
+  });
+  if (!response.ok) throw new Error(`Restaurants are unavailable right now (${response.status}).`);
+  const data = await response.json();
+
+  return data.elements
+    .map((el) => {
+      const tags = el.tags || {};
+      const lat = el.lat ?? el.center?.lat;
+      const lng = el.lon ?? el.center?.lon;
+      if (lat == null) return null;
+      const diets = {};
+      Object.keys(DIETS).forEach((key) => {
+        diets[DIETS[key].tag] = tags[`diet:${DIETS[key].tag}`] || "";
+      });
+      return {
+        id: `${el.type}/${el.id}`,
+        name: tags["name:en"] || tags.name,
+        lat,
+        lng,
+        amenity: tags.amenity,
+        cuisine: (tags.cuisine || "").toLowerCase(),
+        diets,
+        hours: tags.opening_hours || "",
+        website: tags.website || tags["contact:website"] || "",
+      };
+    })
+    .filter(Boolean);
+}
+
+function describeCuisine(r) {
+  if (r.cuisine) return r.cuisine.split(";").map((c) => c.trim().replace(/_/g, " ")).join(", ");
+  return { cafe: "cafe", fast_food: "fast food", restaurant: "restaurant" }[r.amenity] || "restaurant";
+}

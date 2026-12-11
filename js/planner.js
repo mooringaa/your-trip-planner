@@ -12,6 +12,8 @@ const Planner = (() => {
   let suggestions = null;
   let dialogContext = null;
   let dragIndex = null;
+  let restaurants = { status: "idle", list: null, key: "", error: "" };
+  let restaurantTimer = null;
 
   const $ = (selector) => document.querySelector(selector);
   const trip = () => App.trip;
@@ -22,17 +24,62 @@ const Planner = (() => {
     return addDays(parseDate(settings().startDate), index);
   }
 
+  // ---------- Restaurants along the route ----------
+
+  function restaurantContext() {
+    return {
+      restaurants: restaurants.status === "ready" ? restaurants.list : null,
+      restaurantStatus: restaurants.status === "error" ? "error" : "loading",
+    };
+  }
+
+  function dayRoutes() {
+    const s = settings();
+    const hotel = s.hotel && s.useHotel ? [s.hotel] : [];
+    return trip().days.map((day) => (day.stops.length ? [...hotel, ...day.stops, ...hotel] : []));
+  }
+
+  function restaurantRadius() {
+    return Math.max(250, settings().meals.maxDetourKm * 650);
+  }
+
+  // Looks up restaurants again only when the routes or the detour limit change.
+  function scheduleRestaurantFetch() {
+    if (settings().meals.mode !== "restaurants") return;
+    const routes = dayRoutes();
+    const key = JSON.stringify([restaurantRadius(), routes.map((r) => r.map((p) => [p.lat.toFixed(4), p.lng.toFixed(4)]))]);
+    if (key === restaurants.key && restaurants.status !== "error") return;
+    if (!routes.some((r) => r.length)) return;
+    restaurants.key = key;
+    clearTimeout(restaurantTimer);
+    restaurantTimer = setTimeout(() => fetchRestaurants(key, routes), 700);
+  }
+
+  async function fetchRestaurants(key, routes) {
+    restaurants.status = "loading";
+    try {
+      const list = await findRestaurants(routes, restaurantRadius());
+      if (key !== restaurants.key) return; // the plan changed while loading
+      restaurants = { status: "ready", list, key, error: "" };
+    } catch (error) {
+      if (key !== restaurants.key) return;
+      restaurants = { status: "error", list: null, key, error: error.message };
+    }
+    render();
+  }
+
   // ---------- Rendering ----------
 
   function render() {
     activeDay = Math.min(activeDay, trip().days.length - 1);
-    const result = computeTrip(trip());
+    const result = computeTrip(trip(), restaurantContext());
     renderOverview(result);
     renderTabs(result);
     renderDay(result.days[activeDay]);
     renderAddPanel();
-    renderMap();
+    renderMap(result.days[activeDay]);
     saveTrip(trip());
+    scheduleRestaurantFetch();
   }
 
   function renderOverview(result) {
@@ -65,7 +112,10 @@ const Planner = (() => {
         <div class="budget">
           <div class="budget-line"><span>Tickets and entry</span><span>${money(t.entry)}</span></div>
           <div class="budget-line"><span>Getting around</span><span>${money(t.transport)}</span></div>
-          <div class="budget-line"><span>Food and drinks</span><span>${money(t.food)}</span></div>
+          ${s.meals.mode === "none"
+            ? `<div class="budget-line"><span>Food and drinks</span><span>${money(t.food)}</span></div>`
+            : `<div class="budget-line"><span>Meals (estimated)</span><span>${money(t.meals)}</span></div>
+               <div class="budget-line"><span>Snacks and drinks</span><span>${money(t.extras)}</span></div>`}
           <div class="budget-line total"><span>Estimated total</span><span>${money(t.total)}</span></div>
           <div class="budget-bar ${over ? "over" : ""}"><div style="width:${used}%"></div></div>
           <div class="budget-line ${over ? "negative" : "positive"}">
@@ -142,6 +192,59 @@ const Planner = (() => {
       </li>`;
   }
 
+  function mealHtml(entry) {
+    const s = settings();
+    const key = entry.meal.key;
+    const label = MEAL_LABELS[key];
+    const people = s.adults + s.children;
+    const costText = entry.cost ? `about ${money(entry.cost)} for ${people} ${people === 1 ? "person" : "people"}` : "included";
+    const skip = `<button type="button" class="ghost small" data-action="meal-skip" data-meal="${key}">Skip ${label.toLowerCase()} on this day</button>`;
+    let body;
+
+    if (entry.atHotel) {
+      body = `<div class="stop-title"><strong>${label} at ${escapeHtml(s.hotel.name)}</strong><small>Included at your accommodation</small></div>`;
+    } else if (entry.restaurant) {
+      const r = entry.restaurant;
+      const dietTags = s.meals.diets.filter((d) => restaurantMatchesDiet(r, d)).map((d) => DIETS[d].label);
+      const missingDiets = s.meals.diets.filter((d) => !restaurantMatchesDiet(r, d)).map((d) => DIETS[d].label.toLowerCase());
+      body = `
+        <div class="stop-title">
+          <strong>${label}: ${escapeHtml(r.name)}</strong>
+          <small><span class="cap">${escapeHtml(describeCuisine(r))}</span> · ${entry.detourKm < 0.1 ? "right on your route" : `${formatKm(entry.detourKm)} extra walking`}</small>
+          ${dietTags.length ? `<small class="diet-ok">✓ Listed as ${escapeHtml(dietTags.join(", ").toLowerCase())}</small>` : ""}
+          ${missingDiets.length ? `<small class="diet-unknown">Not listed as ${escapeHtml(missingDiets.join(", "))}, check the menu</small>` : ""}
+          ${entry.fallback ? `<small class="diet-unknown">Nothing matching your food choices on this part of the route, so this is the closest alternative</small>` : ""}
+          ${r.hours ? `<small>Hours: ${escapeHtml(r.hours)}</small>` : ""}
+        </div>`;
+    } else if (entry.status === "break") {
+      body = `<div class="stop-title"><strong>${label} break</strong><small>Eat wherever you like nearby</small></div>`;
+    } else if (entry.status === "loading") {
+      body = `<div class="stop-title"><strong>${label}</strong><small>Finding a restaurant on your route…</small></div>`;
+    } else if (entry.status === "error") {
+      body = `<div class="stop-title"><strong>${label}</strong><small>Could not load restaurants. <button type="button" class="link" data-action="retry-restaurants">Try again</button></small></div>`;
+    } else {
+      body = `<div class="stop-title"><strong>${label}</strong><small>No restaurant found within ${formatKm(s.meals.maxDetourKm)} of your route here. Allow a longer detour in "Edit trip details", or eat nearby.</small></div>`;
+    }
+
+    return `
+      <li class="entry meal">
+        <span class="entry-time">${formatTime(entry.start)}<small>until ${formatTime(entry.end)}</small></span>
+        <div class="stop-card meal-card">
+          <div class="stop-head">
+            <span class="meal-icon" aria-hidden="true">${MEAL_ICONS[key]}</span>
+            ${body}
+            <span class="stop-cost">${entry.cost ? money(entry.cost) : ""}</span>
+          </div>
+          <p class="stop-note">${costText}${entry.restaurant ? " (estimate)" : ""}</p>
+          <div class="stop-actions">
+            ${entry.restaurant && entry.options > 1 ? `<button type="button" class="ghost small" data-action="meal-next" data-meal="${key}">Show another option</button>` : ""}
+            ${entry.restaurant?.website ? `<a class="small-link" href="${escapeHtml(entry.restaurant.website)}" target="_blank" rel="noopener">Website</a>` : ""}
+            ${skip}
+          </div>
+        </div>
+      </li>`;
+  }
+
   function renderDay(result) {
     const s = settings();
     const day = trip().days[activeDay];
@@ -164,10 +267,16 @@ const Planner = (() => {
             return legHtml(entry);
           case "stop":
             return stopHtml(entry, trip().days.length);
-          case "lunch":
-            return `<li class="entry break"><span class="entry-time">${formatTime(entry.start)}</span><span>🍽 Lunch break until ${formatTime(entry.end)}</span></li>`;
+          case "meal":
+            return mealHtml(entry);
+          case "meal-skipped":
+            return `<li class="entry break"><span class="entry-time">${formatTime(entry.start)}</span>
+              <span class="meal-skipped">${MEAL_LABELS[entry.meal.key]} skipped on this day
+              <button type="button" class="link" data-action="meal-restore" data-meal="${entry.meal.key}">Add it back</button></span></li>`;
           case "wait":
-            return `<li class="entry break"><span class="entry-time">${formatTime(entry.start)}</span><span>Free time until ${formatTime(entry.end)}, your fixed time for ${escapeHtml(entry.stop.name)}</span></li>`;
+            return `<li class="entry break"><span class="entry-time">${formatTime(entry.start)}</span><span>Free time until ${formatTime(entry.end)}, ${
+              entry.stop ? `your fixed time for ${escapeHtml(entry.stop.name)}` : `then ${entry.reason}`
+            }</span></li>`;
           default:
             return "";
         }
@@ -175,7 +284,7 @@ const Planner = (() => {
       .join("");
 
     const summary = day.stops.length
-      ? `${formatTime(result.start)} – ${formatTime(result.end)} · ${formatDuration(result.visitMin)} visiting · ${formatDuration(result.travelMin)} travelling · ${money(result.total)} including food`
+      ? `${formatTime(result.start)} – ${formatTime(result.end)} · ${formatDuration(result.visitMin)} visiting · ${formatDuration(result.travelMin)} travelling · ${money(result.total)} including food and transport`
       : "Nothing planned yet";
 
     $("#day-panel").innerHTML = `
@@ -242,11 +351,10 @@ const Planner = (() => {
     mapLayer = L.layerGroup().addTo(map);
   }
 
-  function renderMap() {
+  function renderMap(dayResult) {
     const s = settings();
     const day = trip().days[activeDay];
     const color = DAY_COLORS[activeDay % DAY_COLORS.length];
-    const useHotel = Boolean(s.hotel && s.useHotel);
     mapLayer.clearLayers();
     markers = [];
     const points = [];
@@ -260,7 +368,6 @@ const Planner = (() => {
       points.push([s.hotel.lat, s.hotel.lng]);
     }
 
-    const route = useHotel && day.stops.length ? [[s.hotel.lat, s.hotel.lng]] : [];
     day.stops.forEach((stop, i) => {
       const marker = L.marker([stop.lat, stop.lng], {
         icon: L.divIcon({
@@ -273,10 +380,26 @@ const Planner = (() => {
         .bindPopup(`<strong>${i + 1}. ${escapeHtml(stop.name)}</strong><br>${escapeHtml(stop.category)}`)
         .addTo(mapLayer);
       markers.push(marker);
-      route.push([stop.lat, stop.lng]);
       points.push([stop.lat, stop.lng]);
     });
-    if (useHotel && day.stops.length) route.push([s.hotel.lat, s.hotel.lng]);
+
+    // The route follows the schedule, so it includes restaurants in the right order.
+    const route = [];
+    dayResult.entries.forEach((entry) => {
+      if (entry.type === "leg") {
+        if (!route.length) route.push([entry.from.lat, entry.from.lng]);
+        route.push([entry.to.lat, entry.to.lng]);
+      }
+      if (entry.type === "meal" && entry.restaurant) {
+        const r = entry.restaurant;
+        L.marker([r.lat, r.lng], {
+          icon: L.divIcon({ className: "meal-marker", html: MEAL_ICONS[entry.meal.key], iconSize: [26, 26], iconAnchor: [13, 13] }),
+        })
+          .bindPopup(`<strong>${MEAL_LABELS[entry.meal.key]}: ${escapeHtml(r.name)}</strong><br>${formatTime(entry.start)} – ${formatTime(entry.end)}`)
+          .addTo(mapLayer);
+        points.push([r.lat, r.lng]);
+      }
+    });
 
     if (route.length > 1) {
       L.polyline(route, { color, weight: 4, opacity: 0.85, dashArray: "8 8" }).addTo(mapLayer);
@@ -384,6 +507,18 @@ const Planner = (() => {
         stops.splice(index, 1);
         render();
       }
+    } else if (action === "meal-next" || action === "meal-skip" || action === "meal-restore") {
+      const day = trip().days[activeDay];
+      const key = target.dataset.meal;
+      day.meals = day.meals || {};
+      const current = day.meals[key] || {};
+      if (action === "meal-next") day.meals[key] = { ...current, offset: (current.offset || 0) + 1 };
+      if (action === "meal-skip") day.meals[key] = { ...current, skip: true };
+      if (action === "meal-restore") day.meals[key] = { ...current, skip: false };
+      render();
+    } else if (action === "retry-restaurants") {
+      restaurants.key = "";
+      render();
     } else if (action === "autofill") {
       autoFill();
     } else if (action === "focus") {
@@ -536,6 +671,8 @@ const Planner = (() => {
   function fillDay(day, candidates, start) {
     const s = settings();
     const limit = toMinutes(s.dayEnd);
+    const dinner = s.meals.mode !== "none" && s.meals.dinner.enabled ? toMinutes(s.meals.dinner.time) : null;
+    const visitLimit = dinner != null ? Math.min(limit, dinner + 15) : limit;
     let current = start;
     const rest = [...candidates];
     const skipped = [];
@@ -543,7 +680,8 @@ const Planner = (() => {
       rest.sort((a, b) => haversineKm(current, a) - haversineKm(current, b));
       const next = rest.shift();
       day.stops.push(next);
-      if (computeDay(day, s).end > limit) {
+      const planned = computeDay(day, s);
+      if (planned.end > limit || planned.lastVisitEnd > visitLimit) {
         day.stops.pop();
         skipped.push(next);
       } else {
@@ -612,7 +750,7 @@ const Planner = (() => {
     render();
     setTimeout(() => {
       map.invalidateSize();
-      renderMap();
+      render();
     }, 0);
   }
 
@@ -626,6 +764,7 @@ const Planner = (() => {
     $("#suggestion-status").textContent = "";
     $("#load-suggestions").textContent = "Find suggestions";
     setNotice("");
+    restaurants = { status: "idle", list: null, key: "", error: "" };
   }
 
   document.addEventListener("DOMContentLoaded", () => {

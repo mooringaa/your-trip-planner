@@ -985,3 +985,90 @@ dialog h2 {
     grid-row: 2;
   }
 }
+
+/* ---------- Meals ---------- */
+
+.meal-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 0.85rem;
+  margin-bottom: 0.5rem;
+}
+
+.meal-row .check {
+  margin: 0;
+}
+
+.meal-row .check.sub {
+  margin-top: 0.5rem;
+  font-weight: 400;
+  font-size: 0.88rem;
+}
+
+.meal-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 0.75rem;
+}
+
+.meal-fields label {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.meal-card {
+  background: #fffaf2;
+  border-color: #f0e2c8;
+}
+
+.meal-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 1.1rem;
+}
+
+.stop-title strong {
+  display: block;
+}
+
+.diet-ok {
+  color: var(--accent) !important;
+}
+
+.diet-unknown {
+  color: var(--warning-text) !important;
+}
+
+.meal-skipped {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  color: var(--muted);
+}
+
+.small-link {
+  align-self: center;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 0 0.4rem;
+}
+
+.meal-marker {
+  display: grid;
+  place-items: center;
+  background: #fffaf2;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  font-size: 0.95rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 600px) {
+  .meal-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}

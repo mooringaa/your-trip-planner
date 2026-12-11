@@ -1,0 +1,24 @@
+[
+  {
+    "id": "ayasofya",
+    "name": "Ayasofya",
+    "city": "Istanbul",
+    "category": "tarih",
+    "lat": 41.0086,
+    "lng": 28.9802,
+    "duration_min": 90,
+    "price_try": 0,
+    "description": "Bizans dönemine ait tarihi yapı."
+  },
+  {
+    "id": "galata-kulesi",
+    "name": "Galata Kulesi",
+    "city": "Istanbul",
+    "category": "manzara",
+    "lat": 41.0256,
+    "lng": 28.9741,
+    "duration_min": 60,
+    "price_try": 0,
+    "description": "Boğaz ve tarihi yarımada manzarası."
+  }
+]

@@ -1,4 +1,4 @@
-# Trip Planner
+# Your Trip Planner
 
 A free, browser-based trip planner. Choose a city, number of days, and budget to build a day-by-day itinerary shown on a map.
 

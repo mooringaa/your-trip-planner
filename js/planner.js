@@ -44,6 +44,11 @@ const Planner = (() => {
     const over = t.remaining < 0;
     const modeText = { transit: "walking and public transport", taxi: "walking and taxis", car: "car" }[s.transport.mode];
 
+    const unknownPrices = trip().days.reduce((n, d) => n + d.stops.filter((st) => st.priceUnknown).length, 0);
+    const priceNote = unknownPrices
+      ? `<p class="warning small-warning">${unknownPrices} ${unknownPrices === 1 ? "place has" : "places have"} no ticket price yet, so the total may be too low. Use "Edit" on each place to add its price.</p>`
+      : "";
+
     $("#trip-overview").innerHTML = `
       <div class="card overview">
         <div class="overview-text">
@@ -67,6 +72,7 @@ const Planner = (() => {
             <span>${over ? "Over budget by" : "Left from"} ${over ? "" : money(s.budget)}</span>
             <strong>${money(Math.abs(t.remaining))}</strong>
           </div>
+          ${priceNote}
         </div>
       </div>`;
   }
@@ -118,7 +124,7 @@ const Planner = (() => {
               <button type="button" class="link stop-name" data-action="focus" data-index="${i}">${escapeHtml(stop.name)}</button>
               <small><span class="cap">${escapeHtml(stop.category)}</span> · ${formatDuration(stop.duration)}${stop.fixedTime ? ` · fixed at ${stop.fixedTime}` : ""}</small>
             </div>
-            <span class="stop-cost">${entry.cost ? money(entry.cost) : "Free"}</span>
+            <span class="stop-cost ${stop.priceUnknown ? "unknown" : ""}">${stop.priceUnknown ? "Price not set" : entry.cost ? money(entry.cost) : "Free"}</span>
           </div>
           ${stop.note ? `<p class="stop-note">${escapeHtml(stop.note)}</p>` : ""}
           <div class="stop-actions">
@@ -185,7 +191,8 @@ const Planner = (() => {
                <p class="muted small">Travel times are estimates based on distance. Use "Directions" for exact routes. Drag places to reorder them.</p>`
             : `<div class="empty">
                  <p><strong>No places on this day yet.</strong></p>
-                 <p class="muted">Search for a place below, or open "Suggestions" for ideas near ${escapeHtml(s.city.name)}.</p>
+                 <p class="muted">Search for a place below, open "Suggestions", or let the planner fill your empty days.</p>
+                 <button type="button" data-action="autofill">Fill my empty days</button>
                </div>`
         }
       </div>`;
@@ -275,9 +282,9 @@ const Planner = (() => {
       L.polyline(route, { color, weight: 4, opacity: 0.85, dashArray: "8 8" }).addTo(mapLayer);
     }
 
-    if (points.length > 1) map.fitBounds(points, { padding: [40, 40], maxZoom: 16 });
-    else if (points.length === 1) map.setView(points[0], 15);
-    else map.setView([s.city.lat, s.city.lng], 13);
+    if (points.length > 1) map.fitBounds(points, { padding: [40, 40], maxZoom: 16, animate: false });
+    else if (points.length === 1) map.setView(points[0], 15, { animate: false });
+    else map.setView([s.city.lat, s.city.lng], 13, { animate: false });
   }
 
   // ---------- Changing the plan ----------
@@ -342,6 +349,7 @@ const Planner = (() => {
       priceChild,
       fixedTime: $("#stop-fixed-time").value,
       note: $("#stop-note").value.trim(),
+      priceUnknown: false,
     };
 
     const stops = trip().days[activeDay].stops;
@@ -376,6 +384,8 @@ const Planner = (() => {
         stops.splice(index, 1);
         render();
       }
+    } else if (action === "autofill") {
+      autoFill();
     } else if (action === "focus") {
       const marker = markers[index];
       if (marker) {
@@ -495,6 +505,103 @@ const Planner = (() => {
     document.querySelectorAll(".dragging, .drop-target").forEach((el) => el.classList.remove("dragging", "drop-target"));
   }
 
+  // ---------- Automatic planning ----------
+
+  function setNotice(html, kind = "info") {
+    const el = $("#planner-notice");
+    el.hidden = !html;
+    el.className = `notice ${kind}`;
+    el.innerHTML = html || "";
+  }
+
+  const AREA_RADIUS_KM = 1.5; // places this close count as the same area
+  const DAY_RADIUS_KM = 4; // a day never strays further than this from its main area
+
+  // The place with the most other places around it: the centre of the busiest area.
+  function busiestPlace(pool, start) {
+    let best = null;
+    let bestScore = -1;
+    for (const p of pool) {
+      const neighbours = pool.filter((q) => haversineKm(p, q) <= AREA_RADIUS_KM).length;
+      const score = neighbours - haversineKm(start, p) / 100; // ties go to the place nearer the start
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  // Adds places to a day, nearest first, as long as the day still ends on time.
+  function fillDay(day, candidates, start) {
+    const s = settings();
+    const limit = toMinutes(s.dayEnd);
+    let current = start;
+    const rest = [...candidates];
+    const skipped = [];
+    while (rest.length) {
+      rest.sort((a, b) => haversineKm(current, a) - haversineKm(current, b));
+      const next = rest.shift();
+      day.stops.push(next);
+      if (computeDay(day, s).end > limit) {
+        day.stops.pop();
+        skipped.push(next);
+      } else {
+        current = next;
+      }
+    }
+    return skipped;
+  }
+
+  async function autoFill() {
+    const s = settings();
+    const emptyDays = trip().days.filter((d) => d.stops.length === 0);
+    if (!emptyDays.length) {
+      setNotice("Every day already has places. Remove places from a day to let the planner fill it.");
+      return;
+    }
+
+    setNotice(`<strong>Planning your days…</strong> Finding places in ${escapeHtml(s.city.name)} that match your interests. This can take a few seconds.`, "busy");
+    let found;
+    try {
+      found = await findSuggestions(s.hotel || s.city, s.interests);
+    } catch (error) {
+      setNotice(`Could not plan your days: ${escapeHtml(error.message)} Try "Fill my empty days" again in a minute, or add places yourself below.`, "error");
+      return;
+    }
+
+    const taken = new Set([...trip().days, { stops: trip().saved }].flatMap((d) => d.stops.map((st) => st.name)));
+    const available = found
+      .filter((p) => !taken.has(p.name))
+      .map((p) => ({ ...toStop(p), priceUnknown: true }));
+
+    if (!available.length) {
+      setNotice("No matching places were found near your destination. Try more interests in \"Edit trip details\", or add places yourself below.", "error");
+      return;
+    }
+
+    const start = s.hotel || s.city;
+    let pool = [...available];
+    emptyDays.forEach((day) => {
+      if (!pool.length) return;
+      const seed = busiestPlace(pool, start);
+      const nearby = pool.filter((p) => haversineKm(seed, p) <= DAY_RADIUS_KM);
+      fillDay(day, nearby, seed);
+      pool = pool.filter((p) => !day.stops.includes(p));
+    });
+    const leftovers = pool;
+
+    trip().saved.push(...leftovers.slice(0, 20));
+    const added = emptyDays.reduce((n, d) => n + d.stops.length, 0);
+    setNotice(
+      `<strong>${added} places planned across ${emptyDays.length} ${emptyDays.length === 1 ? "day" : "days"}.</strong>
+       Each day stays in one part of the city and ends by ${escapeHtml(s.dayEnd)}. ${leftovers.length ? `${Math.min(leftovers.length, 20)} more ideas are in "Saved for later". ` : ""}
+       Ticket prices are not known yet: use "Edit" on each place to add them. Reorder, move, or remove anything you like.`,
+      "success"
+    );
+    render();
+  }
+
   // ---------- Setup ----------
 
   function show() {
@@ -518,6 +625,7 @@ const Planner = (() => {
     $("#place-search-status").textContent = "";
     $("#suggestion-status").textContent = "";
     $("#load-suggestions").textContent = "Find suggestions";
+    setNotice("");
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -550,5 +658,5 @@ const Planner = (() => {
     $("#stop-cancel").addEventListener("click", () => $("#stop-dialog").close());
   });
 
-  return { show, reset };
+  return { show, reset, autoFill };
 })();

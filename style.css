@@ -534,6 +534,36 @@ main {
   background: var(--danger);
 }
 
+/* ---------- Notices ---------- */
+
+.notice {
+  border-radius: 12px;
+  padding: 0.8rem 1rem;
+  margin-bottom: 1rem;
+  font-size: 0.92rem;
+  background: var(--accent-soft);
+}
+
+.notice.busy {
+  background: #eef2f8;
+}
+
+.notice.error {
+  background: #fbe9e5;
+  color: var(--danger);
+}
+
+.small-warning {
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+}
+
+.stop-cost.unknown {
+  color: var(--warning-text);
+  font-weight: 500;
+  font-size: 0.82rem;
+}
+
 /* ---------- Day tabs ---------- */
 
 .day-tabs {

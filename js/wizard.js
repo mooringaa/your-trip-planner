@@ -351,8 +351,20 @@ const Wizard = (() => {
               </label>`
             )
             .join("")}
-        </div>`,
+        </div>
+        <fieldset>
+          <legend>How do you want to start?</legend>
+          <label class="radio-card">
+            <input type="radio" name="w-autofill" value="yes" ${s.autoFill !== false ? "checked" : ""}>
+            <span><strong>Plan my days for me</strong><small>We pick places that match your interests, group them by area, and fit them into your days. You can change everything afterwards.</small></span>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="w-autofill" value="no" ${s.autoFill === false ? "checked" : ""}>
+            <span><strong>I will add places myself</strong><small>Start with empty days.</small></span>
+          </label>
+        </fieldset>`,
       read: (s) => {
+        s.autoFill = stepRoot().querySelector('input[name="w-autofill"]:checked')?.value !== "no";
         s.interests = [...stepRoot().querySelectorAll('input[name="w-interest"]:checked')].map((el) => el.value);
         if (!s.interests.length) return "Pick at least one interest.";
         return null;
@@ -371,6 +383,7 @@ const Wizard = (() => {
           [5, "Getting around", `${{ transit: "Public transport", taxi: "Taxi", car: "My own car" }[s.transport.mode]}${s.transport.mode !== "car" ? `, walking up to ${s.transport.maxWalkKm} km` : ""}`],
           [6, "Budget", `${formatMoney(s.budget, s.currency)} total, ${formatMoney(s.foodPerPersonPerDay, s.currency)} food per person per day`],
           [7, "Interests", s.interests.map((k) => INTERESTS[k].label).join(", ")],
+          [7, "Starting plan", s.autoFill !== false ? "Plan my days for me" : "Empty days, I will add places myself"],
         ];
         return `
           <h2>Does this look right?</h2>

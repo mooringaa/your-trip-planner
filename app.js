@@ -29,6 +29,7 @@ function defaultSettings() {
     budget: 0,
     foodPerPersonPerDay: 0,
     interests: ["history", "museums", "viewpoints"],
+    autoFill: true,
   };
 }
 
@@ -46,6 +47,7 @@ function startNewTrip() {
       syncDays(App.trip);
       Planner.reset();
       Planner.show();
+      if (settings.autoFill) Planner.autoFill();
     },
     onCancel: App.trip ? () => Planner.show() : null,
   });

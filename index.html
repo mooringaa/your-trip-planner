@@ -3,36 +3,127 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Trip Planner</title>
+  <title>Your Trip Planner</title>
+  <meta name="description" content="Plan your trip day by day, with travel times, directions, and a budget.">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Trip Planner</h1>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">◆</span> Your Trip Planner</div>
+    <nav id="topbar-actions" hidden>
+      <button type="button" id="btn-edit-trip" class="ghost">Edit trip details</button>
+      <button type="button" id="btn-export" class="ghost">Export</button>
+      <label class="ghost button-like">Import<input type="file" id="import-file" accept="application/json,.json" hidden></label>
+      <button type="button" id="btn-new-trip" class="ghost">New trip</button>
+    </nav>
   </header>
 
   <main>
-    <form id="plan-form">
-      <label>City
-        <select id="city">
-          <option value="Istanbul">Istanbul</option>
-        </select>
-      </label>
-      <label>Number of days
-        <input type="number" id="days" min="1" max="7" value="1">
-      </label>
-      <label>Total budget (TRY)
-        <input type="number" id="budget" min="0" value="500">
-      </label>
-      <button type="submit">Create plan</button>
-    </form>
+    <section id="wizard" class="wizard" hidden>
+      <div class="wizard-intro">
+        <h1>Plan your trip, one day at a time</h1>
+        <p>Answer a few questions. Then add the places you want to see, and the planner works out times, travel, directions, and costs.</p>
+      </div>
+      <div class="card wizard-card">
+        <div class="progress"><div class="progress-bar" id="wizard-progress"></div></div>
+        <p class="step-count" id="wizard-step-count"></p>
+        <form id="wizard-form" novalidate>
+          <div id="wizard-step"></div>
+          <p class="form-error" id="wizard-error" role="alert"></p>
+          <div class="wizard-nav">
+            <button type="button" id="wizard-back" class="ghost">Back</button>
+            <button type="submit" id="wizard-next">Next</button>
+          </div>
+        </form>
+      </div>
+    </section>
 
-    <section id="itinerary"></section>
-    <div id="map"></div>
+    <section id="planner" class="planner" hidden>
+      <div class="planner-main">
+        <div id="trip-overview"></div>
+        <div id="day-tabs" class="day-tabs" role="tablist" aria-label="Days"></div>
+        <div id="day-panel"></div>
+
+        <section class="card add-panel">
+          <h2>Add places</h2>
+          <div class="add-tabs" role="tablist">
+            <button type="button" data-tab="search">Search</button>
+            <button type="button" data-tab="suggestions">Suggestions</button>
+            <button type="button" data-tab="saved">Saved for later <span id="saved-count"></span></button>
+          </div>
+
+          <div data-tab-panel="search">
+            <form id="place-search-form" class="inline-form">
+              <input type="search" id="place-search-input" placeholder="A museum, landmark, restaurant, or address" aria-label="Search for a place">
+              <button type="submit">Search</button>
+            </form>
+            <p class="muted small" id="place-search-status"></p>
+            <ul id="place-search-results" class="result-list"></ul>
+          </div>
+
+          <div data-tab-panel="suggestions" hidden>
+            <p class="muted small">Well-known places near your destination that match your interests.</p>
+            <button type="button" id="load-suggestions">Find suggestions</button>
+            <p class="muted small" id="suggestion-status"></p>
+            <ul id="suggestion-results" class="result-list"></ul>
+          </div>
+
+          <div data-tab-panel="saved" hidden>
+            <ul id="saved-results" class="result-list"></ul>
+          </div>
+
+          <p class="attribution">Place data &copy; OpenStreetMap contributors. Check opening hours and prices on official websites before you go.</p>
+        </section>
+      </div>
+
+      <aside class="planner-map">
+        <div id="map"></div>
+      </aside>
+    </section>
   </main>
 
+  <dialog id="stop-dialog">
+    <form id="stop-form" novalidate>
+      <h2 id="stop-dialog-title"></h2>
+      <p id="stop-dialog-address" class="muted small"></p>
+
+      <label for="stop-duration">How long do you want to stay? (minutes)</label>
+      <input type="number" id="stop-duration" min="5" step="5">
+
+      <div class="field-row">
+        <div>
+          <label for="stop-price-adult">Ticket per adult (<span class="currency"></span>)</label>
+          <input type="number" id="stop-price-adult" min="0" step="any" placeholder="0">
+        </div>
+        <div id="stop-price-child-field">
+          <label for="stop-price-child">Ticket per child (<span class="currency"></span>)</label>
+          <input type="number" id="stop-price-child" min="0" step="any" placeholder="0">
+        </div>
+      </div>
+
+      <label for="stop-fixed-time">Fixed arrival time <span class="optional">(optional)</span></label>
+      <input type="time" id="stop-fixed-time">
+      <p class="muted small">For a booking, a guided tour, or a place that opens later.</p>
+
+      <label for="stop-note">Notes <span class="optional">(optional)</span></label>
+      <textarea id="stop-note" rows="2" placeholder="e.g. Buy tickets online, closed on Mondays"></textarea>
+
+      <p class="form-error" id="stop-dialog-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="stop-cancel" class="ghost">Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/schedule.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/wizard.js"></script>
+  <script src="js/planner.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

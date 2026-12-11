@@ -52,6 +52,56 @@ button {
 .day {
   background: #fff;
   border-radius: 8px;
-  padding: 1rem;
+  border-left: 6px solid #2f5d50;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.day h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.2rem;
+}
+
+.meta {
+  color: #666;
+  font-size: 0.9rem;
+  margin: 0 0 0.75rem;
+}
+
+.day ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.day li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #eee;
+}
+
+.day li.travel {
+  color: #888;
+  font-size: 0.85rem;
+  border-bottom: none;
+  padding: 0.1rem 0 0.1rem 0.5rem;
+}
+
+.time {
+  display: inline-block;
+  min-width: 6.5rem;
+  font-variant-numeric: tabular-nums;
+  color: #2f5d50;
+  font-weight: 600;
+}
+
+.price {
+  float: right;
+  color: #555;
+}
+
+.summary {
+  background: #fff;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
   margin-bottom: 1rem;
 }
